@@ -9,13 +9,37 @@ needs to search the Odoo core source, so it spends far fewer tokens.
 تشغيل السيرفر — ويطلع ملخص قصير (PASS/FAIL + الأخطاء بس) بدل اللوج كله، ومن غير
 ما الـ agent يدوّر في سورس أودو.
 
-## Install
+## Install (all AI tools)
 
 ```sh
 git clone git@github.com:haythamafify/odoo-local-test.git ~/odoo-local-test
-ln -s ~/odoo-local-test ~/.claude/skills/odoo-local-test           # Claude Code
-ln -s ~/odoo-local-test ~/.config/opencode/skills/odoo-local-test  # OpenCode (optional)
+~/odoo-local-test/install.sh
 ```
+
+`install.sh` symlinks the skill into every tool it finds on the machine and
+adds an `odoo-test` command to `~/.local/bin`:
+
+| Tool | Skills dir |
+|------|------------|
+| shared standard (Codex, Copilot, OpenCode, …) | `~/.agents/skills` |
+| Claude Code | `~/.claude/skills` |
+| OpenCode | `~/.config/opencode/skills` |
+| Codex CLI | `~/.codex/skills` |
+| GitHub Copilot CLI | `~/.copilot/skills` |
+| Gemini CLI | `~/.gemini/skills` |
+| Antigravity (agy) | `~/.gemini/antigravity/skills` |
+| Command Code | `~/.commandcode/skills` |
+| Cursor | `~/.cursor/skills` |
+| Windsurf | `~/.codeium/windsurf/skills` |
+| Kimi / Qoder / Factory | `~/.kimi`, `~/.qoder`, `~/.factory` `/skills` |
+
+It only links into tools that are installed, never overwrites a real folder,
+and `./install.sh --remove` undoes it. Update everywhere with `git pull` (the
+links point at this one clone). `./install.sh --dry-run` previews.
+
+Tools without skill support (Aider, plain chat): paste the snippet from
+[`AGENTS.snippet.md`](AGENTS.snippet.md) into the project's `AGENTS.md` /
+`CLAUDE.md` / `.cursorrules`.
 
 Expected layout (override in `~/.config/odoo-local-test/config`, see `config.example`):
 

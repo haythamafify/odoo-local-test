@@ -11,7 +11,7 @@ counts, errors/tracebacks and warnings that mention the module. The full log
 is saved to a file you read only when needed.
 
 ```sh
-SCRIPT=~/.claude/skills/odoo-local-test/scripts/odoo-test.sh
+SCRIPT=odoo-test   # on PATH after install.sh; otherwise use scripts/odoo-test.sh next to this file
 ```
 
 ## Token rules (most important)
