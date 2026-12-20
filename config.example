@@ -1,0 +1,8 @@
+# Copy to ~/.config/odoo-local-test/config and edit only what differs from the defaults.
+# Defaults: ODOO_ROOT_N=$HOME/odooN, ODOO_CONF_N=$ODOO_ROOT_N/odoo.conf,
+#           ODOO_PY_N = first existing of $ODOO_ROOT_N/{.venv1,.venv,venv}/bin/python
+
+# ODOO_PY_16=$HOME/odoo16/.venv/bin/python
+# ODOO_PY_18=$HOME/odoo18/.venv1/bin/python
+# ODOO_ROOT_17=/opt/odoo17
+# ODOO_CONF_17=/etc/odoo17.conf
