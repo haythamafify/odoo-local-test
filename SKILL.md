@@ -57,6 +57,9 @@ It uses `-u` when the module is installed in that DB and `-i` when it is not.
 - **Module dir**: `./MODULE`, the current dir, `-a DIR`, or the first
   `addons_path` entry (from each `~/odooNN/odoo.conf`) that contains
   `MODULE/__manifest__.py`. Only manifest lookups — no source scans.
+  With `-v N` only that version's `addons_path` is searched. If the module
+  exists in several versions and no `-v` is given, the script lists them and
+  stops — re-run with the right `-v`.
 - **Version**: `-v` > manifest `version` prefix (`19.0.x` → 19) > the config
   where the module was found.
 - **Python**: `~/odooNN/.venv1`, `.venv`, then `venv` (first that exists);
@@ -79,6 +82,8 @@ log: ~/.cache/odoo-local-test/logs/my_module-test-....log
 - `PASS` = Odoo exited 0 and logged no ERROR/CRITICAL. Report it in one line.
 - `FAIL` = a trimmed `details` block follows with the error lines and their
   tracebacks. Fix the module code and re-run.
+- `WARN: no tests ran` = the upgrade worked but nothing was tested. Do not
+  report it as "tests pass"; check `tests/__init__.py` and the tags.
 - `~/.cache/odoo-local-test/logs/last.log` always points to the latest log.
 
 ## Long runs

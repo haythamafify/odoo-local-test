@@ -60,26 +60,31 @@ py_of() {
   for e in .venv1 .venv venv; do [ -x "$r/$e/bin/python" ] && { echo "$r/$e/bin/python"; return; }; done
   echo python3
 }
+# conf_or FILE KEY DEFAULT — Odoo writes unset options as "False"
+conf_or() { local x; x="$(conf_get "$1" "$2")"; case "$x" in ""|False|false|None) echo "$3";; *) echo "$x";; esac; }
 conf_get() { grep -E "^\s*$2\s*=" "$1" 2>/dev/null | head -1 | cut -d= -f2- | sed 's/^ *//;s/ *$//'; }
 known_versions() { for v in 14 15 16 17 18 19 20 21; do [ -f "$(root_of $v)/odoo-bin" ] && echo "$v"; done; }
 
 psql_v() { # psql_v VER SQL [DB]
-  local c; c=$(conf_of "$1")
-  PGPASSWORD="$(conf_get "$c" db_password)" psql -h "$(conf_get "$c" db_host || echo localhost)" \
-    -p "$(conf_get "$c" db_port || echo 5432)" -U "$(conf_get "$c" db_user)" \
+  # options missing from odoo.conf are left to psql's defaults (local socket), like Odoo does
+  local c x a=(); c=$(conf_of "$1")
+  x="$(conf_or "$c" db_host "")"; [ -n "$x" ] && a+=(-h "$x")
+  x="$(conf_or "$c" db_port "")"; [ -n "$x" ] && a+=(-p "$x")
+  x="$(conf_or "$c" db_user "")"; [ -n "$x" ] && a+=(-U "$x")
+  PGPASSWORD="$(conf_or "$c" db_password "")" psql -w "${a[@]}" \
     -d "${3:-postgres}" -Atqc "$2" 2>/dev/null
 }
 
 # ---------- locate module (only manifest lookups, never a source scan) ----------
-find_module() { # prints "VER<TAB>DIR"
+find_module() { # prints one "VER<TAB>DIR" line per Odoo version that has it (only -v's version if given)
   local m="$1" v d p
   if [ -f "./$m/__manifest__.py" ]; then echo "?	$(cd "./$m" && pwd)"; return; fi
   if [ -f "./__manifest__.py" ] && [ "$(basename "$PWD")" = "$m" ]; then echo "?	$PWD"; return; fi
-  for v in $(known_versions); do
+  for v in ${VER:-$(known_versions)}; do
     IFS=',' read -ra paths <<< "$(conf_get "$(conf_of $v)" addons_path)"
     for p in "${paths[@]}"; do
       p="$(echo "$p" | sed 's/^ *//;s/ *$//')"
-      [ -f "$p/$m/__manifest__.py" ] && { echo "$v	$p/$m"; return; }
+      [ -f "$p/$m/__manifest__.py" ] && { echo "$v	$p/$m"; break; }
     done
   done
 }
@@ -92,9 +97,13 @@ fi
 
 [ -n "$MODULE" ] || die "module name required (odoo-test.sh MODULE ...)"
 
+kill_server() { # kill the pid in file $1, only if it is still an odoo-bin process (pids get reused)
+  [ -f "$1" ] && ps -o args= -p "$(cat "$1")" 2>/dev/null | grep -q odoo-bin && kill "$(cat "$1")" 2>/dev/null
+}
+
 if [ "$MODE" = "stop" ]; then
   pidf="$STATE_DIR/run-$MODULE.pid"
-  [ -f "$pidf" ] && kill "$(cat "$pidf")" 2>/dev/null && rm -f "$pidf" && echo "stopped" || echo "no running server for $MODULE"
+  kill_server "$pidf" && rm -f "$pidf" && echo "stopped" || echo "no running server for $MODULE"
   exit 0
 fi
 
@@ -104,8 +113,12 @@ if [ -n "$EXTRA_ADDONS" ] && [ -f "$EXTRA_ADDONS/$MODULE/__manifest__.py" ]; the
 else
   found="$(find_module "$MODULE")"
   if [ -z "$found" ]; then  # remembered from an earlier -a run
-    mem="$(awk -F'\t' -v m="$MODULE" '$1==m && $4!="" {r=$2"\t"$4} END{print r}' "$DB_MEMORY")"
+    mem="$(awk -F'\t' -v m="$MODULE" -v v="$VER" '$1==m && $4!="" && (v=="" || $2==v) {r=$2"\t"$4} END{print r}' "$DB_MEMORY")"
     [ -n "$mem" ] && [ -f "${mem#*	}/__manifest__.py" ] && found="$mem"
+  fi
+  if [ "$(printf '%s\n' "$found" | wc -l)" -gt 1 ]; then
+    echo "'$MODULE' exists in several Odoo versions:" >&2; printf '%s\n' "$found" | sed 's/^/  /' >&2
+    die "re-run with -v N"
   fi
   [ -n "$found" ] && { fv="${found%%	*}"; MOD_DIR="${found#*	}"; [ -z "$VER" ] && [ "$fv" != "?" ] && VER="$fv"; }
 fi
@@ -114,6 +127,15 @@ fi
 # version: -v flag > manifest "version" prefix > addons_path where it was found
 mver="$(grep -oE "['\"]version['\"][[:space:]]*:[[:space:]]*['\"][0-9]+\\." "$MOD_DIR/__manifest__.py" | grep -oE '[0-9]+\.$' | tr -d .)"
 if [ -z "$VER_CLI" ] && [ -n "$mver" ] && [ -f "$(root_of "$mver")/odoo-bin" ]; then VER="$mver"; fi
+# still unknown: the version whose addons_path lists the module's parent dir
+if [ -z "$VER" ]; then
+  for v in $(known_versions); do
+    case ",$(conf_get "$(conf_of "$v")" addons_path | tr -d ' ')," in *",$(dirname "$MOD_DIR"),"*) VER="$v"; break;; esac
+  done
+fi
+if [ -n "$VER_CLI" ] && [ -n "$mver" ] && [ "$mver" != "$VER" ] && [ "$mver" -ge 14 ]; then
+  echo "WARN: $MOD_DIR is written for Odoo $mver but -v $VER was given" >&2
+fi
 [ -n "$VER" ] || die "cannot detect Odoo version — pass -v N"
 
 ROOT="$(root_of "$VER")"; CONF="$(conf_of "$VER")"; PY="$(py_of "$VER")"
@@ -147,8 +169,10 @@ if [ "$(psql_v "$VER" "select 1" "$DB")" != 1 ]; then
   fi
   echo "WARN: postgres not reachable with odoo.conf credentials — cannot verify '$DB'" >&2
 fi
+if [ "$DRY" = 0 ]; then
 awk -F'\t' -v m="$MODULE" -v v="$VER" '!($1==m && $2==v)' "$DB_MEMORY" > "$DB_MEMORY.tmp"
 printf '%s\t%s\t%s\t%s\n' "$MODULE" "$VER" "$DB" "$MOD_DIR" >> "$DB_MEMORY.tmp"; mv "$DB_MEMORY.tmp" "$DB_MEMORY"
+fi
 
 STATE="$(psql_v "$VER" "select state from ir_module_module where name='$MODULE'" "$DB")"
 [ -z "$MODE" ] && { [ -d "$MOD_DIR/tests" ] && MODE=test || MODE=upgrade; }
@@ -165,30 +189,33 @@ esac
 
 TS="$(date +%Y%m%d-%H%M%S)"
 LOG="$STATE_DIR/logs/$MODULE-$MODE-$TS.log"
-ln -sfn "$LOG" "$STATE_DIR/logs/last.log"
 
 echo "odoo $VER | db=$DB | module=$MODULE ($STATE→$INSTALL_FLAG) | mode=$MODE"
 echo "dir: $MOD_DIR"
 if [ "$DRY" = 1 ]; then printf '%q ' "${CMD[@]}"; echo; exit 0; fi
 
 cd "$ROOT" || die "cd $ROOT"
+ln -sfn "$LOG" "$STATE_DIR/logs/last.log"
 
 if [ "$MODE" = run ]; then
   pidf="$STATE_DIR/run-$MODULE.pid"
-  [ -f "$pidf" ] && kill "$(cat "$pidf")" 2>/dev/null && sleep 2
+  kill_server "$pidf" && sleep 2
   nohup "${CMD[@]}" > "$LOG" 2>&1 &
   echo $! > "$pidf"
   for _ in $(seq 1 90); do
     grep -qE "HTTP service .* running|Modules loaded|Traceback|CRITICAL" "$LOG" && break
     kill -0 "$(cat "$pidf")" 2>/dev/null || break; sleep 1
   done
-  if grep -qE "Traceback|CRITICAL|ERROR" "$LOG"; then
-    echo "RESULT: FAIL (server started with errors)"; grep -nE "ERROR|CRITICAL" "$LOG" | head -20
+  RC=0
+  if ! kill -0 "$(cat "$pidf")" 2>/dev/null; then
+    RC=1; rm -f "$pidf"; echo "RESULT: FAIL (server exited)"; tail -5 "$LOG" | cut -c1-300
+  elif grep -qE "Traceback|CRITICAL|ERROR" "$LOG"; then
+    RC=1; echo "RESULT: FAIL (server started with errors)"; grep -nE "ERROR|CRITICAL" "$LOG" | head -20
   else
-    echo "RESULT: RUNNING  http://localhost:${PORT:-$(conf_get "$CONF" http_port)}  pid=$(cat "$pidf")"
+    echo "RESULT: RUNNING  http://localhost:${PORT:-$(conf_or "$CONF" http_port 8069)}  pid=$(cat "$pidf")"
   fi
   echo "log: $LOG   (stop: odoo-test.sh $MODULE -m stop)"
-  exit 0
+  exit $RC
 fi
 
 START=$(date +%s)
@@ -205,9 +232,15 @@ MOD_WARNS=$(modwarn | wc -l)
 FAILS=$(grep -cE "^(FAIL|ERROR): |odoo\.tests\.[a-z_.]*: (FAIL|ERROR):" "$LOG")
 TESTLINE=$(grep -E "Ran [0-9]+ tests?|[0-9]+ failed, [0-9]+ error\(s\) of [0-9]+ tests|tests? when loading database" "$LOG" | tail -2)
 
-if [ $RC -eq 0 ] && [ "$ERRS" -eq 0 ]; then VERDICT=PASS; else VERDICT=FAIL; fi
+# Odoo exits 0 when it cannot find the module — that is not a pass
+IGNORED=$(grep "invalid module names, ignored" "$LOG" | grep -cw -- "$MODULE")
+if [ $RC -eq 0 ] && [ "$ERRS" -eq 0 ] && [ "$IGNORED" -eq 0 ]; then VERDICT=PASS; else VERDICT=FAIL; fi
 echo "RESULT: $VERDICT  (exit=$RC, ${DUR}s, errors=$ERRS, warnings=$WARNS [$MOD_WARNS from $MODULE], test-failures=$FAILS)"
 [ -n "$TESTLINE" ] && echo "$TESTLINE" | sed 's/^.*odoo[^:]*: /tests: /'
+
+if [ "$MODE" = test ] && ! grep -qE "Ran [1-9][0-9]* tests?|of [1-9][0-9]* tests" "$LOG"; then
+  echo "WARN: no tests ran (check tests/__init__.py imports and --tags)"
+fi
 
 if [ "$VERDICT" = FAIL ] || [ "$MOD_WARNS" -gt 0 ]; then
   echo "---- details (trimmed) ----"
