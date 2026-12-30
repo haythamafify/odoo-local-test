@@ -1,0 +1,2 @@
+id,name,model_id,group_id/id,operation,domain
+access_ht_skill_smoke_user,ht.skill.smoke.user,ht.skill.smoke,base.group_user,crud,

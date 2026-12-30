@@ -1,3 +1,13 @@
 .idea/
 __pycache__/
 *.log
+
+# Local settings, credentials and test state
+.env
+.env.*
+odoo.conf
+dbs.tsv
+*.dump
+*.sql
+*.py[cod]
+.venv*/

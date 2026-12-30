@@ -49,7 +49,7 @@ unlink_ours() {
   return 0
 }
 
-chmod +x "$SRC/scripts/odoo-test.sh"
+if [ "$REMOVE" = 0 ] && [ ! -x "$SRC/scripts/odoo-test.sh" ]; then run chmod +x "$SRC/scripts/odoo-test.sh"; fi
 done_dirs=" "
 echo "skill: $SRC"
 for t in "${TARGETS[@]}"; do
@@ -65,5 +65,10 @@ if [ "$REMOVE" = 1 ]; then unlink_ours "$BIN" "$SRC/scripts/odoo-test.sh"
 else
   link "$SRC/scripts/odoo-test.sh" "$BIN"
   case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "  note: add ~/.local/bin to PATH to use 'odoo-test' directly";; esac
+fi
+if [ "$DRY" = 0 ] && [ "$REMOVE" = 0 ]; then
+  echo "Local Odoo discovery (offline):"
+  "$SRC/scripts/odoo-test.sh" --doctor --offline ||
+    echo "Check the installation paths in config.example, then run odoo-test --doctor." >&2
 fi
 echo "done."
