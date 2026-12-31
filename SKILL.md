@@ -14,6 +14,27 @@ is saved to a unique file you read only when needed.
 SCRIPT=odoo-test   # on PATH after install.sh; otherwise scripts/odoo-test.sh next to this file
 ```
 
+## Customer repository isolation (all customers and versions)
+
+- Before testing, record the customer repo's `git status --short --untracked-files=all`.
+  Preserve all existing staged, unstaged and untracked work.
+- Run from a private directory outside every customer repository, e.g.
+  `mktemp -d /tmp/odoo-test.XXXXXXXX`. Copy the current project addons there
+  without Git metadata, including relevant uncommitted task changes. Use
+  `--project` with the copy and verify the effective paths with `--info`.
+  Do not load customer code from the original checkout during tests.
+- Use only an isolated local test DB for the intended project and version.
+  Verify the target even when remembered. Follow the DB safety rules below.
+- Keep test helpers, fixtures, temporary addons, caches, logs, exports and
+  generated PDFs outside all customer repos. Never add test files to the
+  customer repo or edit its `.gitignore` unless explicitly requested.
+- If a commit or push is requested, include only the requested task changes.
+  Review the staged diff and exclude unrelated work and local test artifacts.
+- After testing and after any requested commit or push, check Git status again.
+  Verify no test residue remains. Move only your own accidental test outputs
+  outside the repo. Preserve and report unrelated changes, never reset or clean
+  the user's work to obtain a clean status.
+
 ## Environment checks
 
 On a new machine run `odoo-test --doctor --offline` for discovered paths,
@@ -57,7 +78,7 @@ that DB and `-i` when it is not.
 | one test method (class auto-detected) | `$SCRIPT MODULE --method test_name` |
 | custom tags | `$SCRIPT MODULE -m test -t /MODULE:TestClass` |
 | module outside addons_path | `$SCRIPT MODULE -a /path/to/parent_dir -d DB` |
-| project module in place | `cd ~/GlobalOdoo-Complete/PROJECT && $SCRIPT MODULE ...` or `--project DIR` |
+| isolated project copy | `$SCRIPT MODULE --project "$PROJECT_COPY" -d "$TEST_DB"` |
 | force/choose version | `$SCRIPT MODULE -v 18` |
 | inspect detection only | `$SCRIPT MODULE --info` |
 | list databases | `$SCRIPT x --list-dbs -v 19` |
